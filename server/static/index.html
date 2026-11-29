@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>R20 监控台</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    background: #0d1117; color: #c9d1d9; height: 100vh; overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+  header {
+    height: 44px; flex: none; display: flex; align-items: center;
+    gap: 12px; padding: 0 14px; background: #161b22;
+    border-bottom: 1px solid #30363d;
+  }
+  header h1 { font-size: 14px; font-weight: 600; color: #e6edf3; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #f85149; }
+  .dot.on { background: #3fb950; box-shadow: 0 0 8px #3fb95088; }
+  #connText { font-size: 12px; color: #8b949e; }
+  .spacer { flex: 1; }
+  button {
+    font-family: inherit; font-size: 12px; border: 1px solid #30363d;
+    background: #21262d; color: #c9d1d9; padding: 5px 12px;
+    border-radius: 6px; cursor: pointer;
+  }
+  button:hover { background: #30363d; }
+  #stopBtn {
+    background: #da3633; border-color: #f85149; color: #fff;
+    font-weight: 600; padding: 6px 18px;
+  }
+  #stopBtn:hover { background: #f85149; }
+  #stopBtn.active { background: #238636; border-color: #3fb950; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+
+  #leftCol { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+  #mapWrap {
+    flex: 0 0 38%; position: relative; background: #010409;
+    display: flex; align-items: center; justify-content: center;
+    border-bottom: 1px solid #30363d; overflow: hidden;
+  }
+  #mapCanvas { max-width: 96%; max-height: 96%; }
+  #mapHint { position: absolute; color: #484f58; font-size: 12px; }
+
+  #camGrid {
+    flex: 1; display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 6px; padding: 6px; min-height: 0;
+  }
+  .camBox {
+    background: #010409; border: 1px solid #21262d; border-radius: 6px;
+    display: flex; flex-direction: column; overflow: hidden; min-height: 0;
+  }
+  .camBar {
+    height: 24px; flex: none; display: flex; align-items: center;
+    justify-content: space-between; padding: 0 8px; cursor: pointer;
+    background: #161b22; font-size: 11px; color: #8b949e; user-select: none;
+  }
+  .camBar:hover { background: #21262d; }
+  .camBar.on { color: #3fb950; }
+  .camBody { flex: 1; position: relative; min-height: 0;
+    display: flex; align-items: center; justify-content: center; }
+  .camBody img { max-width: 100%; max-height: 100%; display: none; }
+  .camBody span { color: #484f58; font-size: 11px; }
+  .depthTag {
+    position: absolute; right: 6px; bottom: 4px; font-size: 10px;
+    color: #8b949e; background: #0d1117aa; padding: 1px 4px; border-radius: 3px;
+    display: none;
+  }
+
+  aside {
+    width: 300px; flex: none; background: #161b22;
+    border-left: 1px solid #30363d; display: flex; flex-direction: column;
+    overflow-y: auto;
+  }
+  .panel { border-bottom: 1px solid #21262d; padding: 10px 12px; }
+  .panel h2 {
+    font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+    color: #8b949e; margin-bottom: 6px; font-weight: 600;
+  }
+  .row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 2px 0; }
+  .row .k { color: #8b949e; }
+  .row .v { color: #e6edf3; font-variant-numeric: tabular-nums;
+            font-family: ui-monospace, Consolas, monospace; }
+  .v.warn { color: #d29922; }
+  .v.bad { color: #f85149; }
+
+  .joints { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
+  .joints .row { padding: 1px 0; }
+  .jointBar {
+    height: 3px; background: #21262d; border-radius: 2px;
+    margin-top: 2px; overflow: hidden;
+  }
+  .jointBar i { display: block; height: 100%; background: #388bfd; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="dot" id="agentDot"></span>
+  <span id="connText">车端离线</span>
+  <h1>R20 分拣监控台</h1>
+  <span class="spacer"></span>
+  <button id="snapBtn">抓高清</button>
+  <button id="stopBtn">停止</button>
+</header>
+
+<main>
+  <div id="leftCol">
+    <div id="mapWrap">
+      <canvas id="mapCanvas" width="576" height="352"></canvas>
+      <div id="mapHint">等待地图…</div>
+    </div>
+
+    <div id="camGrid">
+      <div class="camBox" data-cam="usb">
+        <div class="camBar"><span>夹爪相机</span><span class="st">关</span></div>
+        <div class="camBody"><span>点击标题开启</span><img></div>
+      </div>
+      <div class="camBox" data-cam="astra_rgb">
+        <div class="camBar"><span>Astra RGB</span><span class="st">关</span></div>
+        <div class="camBody"><span>点击标题开启</span><img></div>
+      </div>
+      <div class="camBox" data-cam="astra_depth">
+        <div class="camBar"><span>深度图</span><span class="st">关</span></div>
+        <div class="camBody">
+          <span>点击标题开启</span><img>
+          <div class="depthTag">红近 · 蓝远（0~4m）</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <aside>
+    <div class="panel">
+      <h2>车辆位姿</h2>
+      <div class="row"><span class="k">X</span><span class="v" id="poseX">—</span></div>
+      <div class="row"><span class="k">Y</span><span class="v" id="poseY">—</span></div>
+      <div class="row"><span class="k">Yaw</span><span class="v" id="poseYaw">—</span></div>
+      <div class="row"><span class="k">电量</span><span class="v" id="bat">—</span></div>
+    </div>
+
+    <div class="panel">
+      <h2>机械臂关节</h2>
+      <div class="joints">
+        <div><div class="row"><span class="k">J1</span><span class="v" id="j1">—</span></div><div class="jointBar"><i id="b1"></i></div></div>
+        <div><div class="row"><span class="k">J2</span><span class="v" id="j2">—</span></div><div class="jointBar"><i id="b2"></i></div></div>
+        <div><div class="row"><span class="k">J3</span><span class="v" id="j3">—</span></div><div class="jointBar"><i id="b3"></i></div></div>
+        <div><div class="row"><span class="k">J4</span><span class="v" id="j4">—</span></div><div class="jointBar"><i id="b4"></i></div></div>
+        <div><div class="row"><span class="k">J5</span><span class="v" id="j5">—</span></div><div class="jointBar"><i id="b5"></i></div></div>
+        <div><div class="row"><span class="k">夹爪</span><span class="v" id="jg">—</span></div><div class="jointBar"><i id="bg"></i></div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>任务</h2>
+      <div class="row"><span class="k">状态</span><span class="v" id="taskState">—</span></div>
+      <div class="row"><span class="k">单号</span><span class="v" id="taskCode">—</span></div>
+      <div class="row"><span class="k">导航</span><span class="v" id="navState">—</span></div>
+    </div>
+
+    <div class="panel">
+      <h2>视觉判断 VLM</h2>
+      <button id="vlmBtn" style="width:100%;margin-bottom:8px">判断包裹材质</button>
+      <div class="row"><span class="k">类型</span><span class="v" id="vlmType">—</span></div>
+      <div class="row"><span class="k">置信度</span><span class="v" id="vlmConf">—</span></div>
+      <div class="row"><span class="k">夹爪</span><span class="v" id="vlmGrip">—</span></div>
+      <div class="row"><span class="k">耗时</span><span class="v" id="vlmCost">—</span></div>
+      <div id="vlmNote" style="font-size:11px;color:#8b949e;margin-top:6px;line-height:1.45">—</div>
+      <div id="vlmRaw" style="
+        margin-top:6px; padding:6px 8px; background:#0d1117;
+        border:1px solid #21262d; border-radius:4px;
+        font-family:ui-monospace,Consolas,monospace; font-size:11px;
+        color:#c9d1d9; line-height:1.5; white-space:pre-wrap;
+        word-break:break-all; max-height:120px; overflow-y:auto">等待判断…</div>
+    </div>
+
+    <div class="panel">
+      <div class="row"><span class="k">更新</span><span class="v" id="ts">—</span></div>
+    </div>
+  </aside>
+</main>
+
+<script>
+(function () {
+  const WS_URL = 'ws://' + location.host + '/ws/dashboard';
+  const CAMS = ['usb', 'astra_rgb', 'astra_depth'];
+
+  const el = (id) => document.getElementById(id);
+  const agentDot = el('agentDot'), connText = el('connText');
+  const canvas = el('mapCanvas'), ctx = canvas.getContext('2d');
+  const mapHint = el('mapHint');
+
+  let ws = null;
+  let mapInfo = null, mapImg = null, carPose = null;
+  let stopActive = false;
+  const streamOn = { usb: false, astra_rgb: false, astra_depth: false };
+  const fpsCnt = { usb: 0, astra_rgb: 0, astra_depth: 0 }, fpsT0 = performance.now();
+
+  // ---------- WS ----------
+  function connect() {
+    ws = new WebSocket(WS_URL);
+    ws.binaryType = 'arraybuffer';   // 不设这个二进制是 Blob，DataView 会炸
+    ws.onopen = () => { connText.textContent = '中继已连接'; };
+    ws.onclose = () => {
+      connText.textContent = '中继断开，3 秒后重连…';
+      setTimeout(connect, 3000);
+    };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') handleText(ev.data);
+      else handleBinary(ev.data);
+    };
+  }
+
+  function handleText(text) {
+    let m; try { m = JSON.parse(text); } catch (e) { return; }
+    if (m.type === 'snapshot') {
+      if (m.map) applyMap(m.map);
+      if (m.state) applyState(m.state);
+      setAgentOnline(!!m.agent_online);
+      setStop(!!m.stop_flag);
+    } else if (m.type === 'state') {
+      applyState(m); setAgentOnline(true);
+    } else if (m.type === 'map') {
+      applyMap(m);
+    } else if (m.type === 'agent_online') {
+      setAgentOnline(!!m.online);
+    } else if (m.type === 'stop_flag') {
+      setStop(!!m.value);
+    } else if (m.type === 'vlm_ui') {
+      applyVlm(m);
+    }
+  }
+
+  function handleBinary(buf) {
+    try {
+      const dv = new DataView(buf);
+      const len = dv.getUint32(0, true);
+      const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len)));
+      const bytes = new Uint8Array(buf, 4 + len);
+      const cam = head.cam;
+      const box = document.querySelector('.camBox[data-cam="' + cam + '"]');
+      if (!box) return;
+      const img = box.querySelector('img');
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+      img.onload = () => URL.revokeObjectURL(url);
+      img.src = url;
+      img.style.display = 'block';
+      box.querySelector('.camBody span').style.display = 'none';
+      if (cam === 'astra_depth') box.querySelector('.depthTag').style.display = 'block';
+
+      fpsCnt[cam] = (fpsCnt[cam] || 0) + 1;
+      const now = performance.now();
+      if (now - fpsT0 > 1000) {
+        CAMS.forEach(c => {
+          const st = document.querySelector('.camBox[data-cam="' + c + '"] .st');
+          if (!st) return;
+          st.textContent = streamOn[c] ? (fpsCnt[c] + ' fps') : '关';
+          fpsCnt[c] = 0;
+        });
+        fpsT0 = now;
+      }
+    } catch (e) {
+      console.warn('bad frame:', e);
+    }
+  }
+
+  // ---------- 状态 ----------
+  function setAgentOnline(on) {
+    agentDot.classList.toggle('on', on);
+    connText.textContent = on ? '车端在线' : '车端离线';
+  }
+  function setStop(v) {
+    stopActive = v;
+    const b = el('stopBtn');
+    b.classList.toggle('active', v);
+    b.textContent = v ? '已停止（点此恢复）' : '停止';
+  }
+  function fmt(v, n) {
+    return (v === undefined || v === null) ? '—' : Number(v).toFixed(n === undefined ? 2 : n);
+  }
+
+  function applyState(s) {
+    const p = s.pose || {};
+    el('poseX').textContent = fmt(p.x, 3);
+    el('poseY').textContent = fmt(p.y, 3);
+    el('poseYaw').textContent = fmt(p.yaw, 2);
+
+    const bat = s.battery, batEl = el('bat');
+    if (bat === undefined || bat === null) { batEl.textContent = '—'; batEl.className = 'v'; }
+    else {
+      batEl.textContent = Number(bat).toFixed(2) + ' V';
+      batEl.className = 'v' + (bat <= 11.4 ? ' bad' : (bat <= 11.7 ? ' warn' : ''));
+    }
+
+    // 关节角
+    const j = (s.arm && s.arm.joints) || {};
+    const keys = ['arm_joint_1', 'arm_joint_2', 'arm_joint_3', 'arm_joint_4', 'arm_joint_5'];
+    keys.forEach((k, i) => {
+      const v = j[k];
+      el('j' + (i + 1)).textContent = (v === undefined) ? '—' : Number(v).toFixed(3);
+      const bar = el('b' + (i + 1));
+      if (bar) bar.style.width = (v === undefined) ? '0%'
+        : Math.min(100, Math.abs(v) / 3.2 * 100) + '%';
+    });
+    const gv = j['gripper'];
+    el('jg').textContent = (gv === undefined) ? '—' : Number(gv).toFixed(3);
+    el('bg').style.width = (gv === undefined) ? '0%'
+      : Math.min(100, Math.abs(gv) / 1.6 * 100) + '%';
+
+    const t = s.task || {};
+    el('taskState').textContent = t.state || '—';
+    el('taskCode').textContent = t.code || '—';
+    el('navState').textContent = (s.nav && s.nav.state) || '—';
+
+    if (s.ts) el('ts').textContent = new Date(s.ts * 1000).toLocaleTimeString();
+
+    if (p.x !== undefined && p.y !== undefined) {
+      carPose = { x: p.x, y: p.y, yaw: p.yaw || 0 };
+      draw();
+    }
+  }
+
+  // ---------- VLM ----------
+  function applyVlm(m) {
+    const d = m.data || {};
+    if (d.pending) {
+      el('vlmType').textContent = '分析中…';
+      el('vlmType').className = 'v';
+      el('vlmRaw').textContent = '正在调用本地模型…';
+      return;
+    }
+    if (d.ok === false) {
+      el('vlmType').textContent = '失败';
+      el('vlmType').className = 'v bad';
+      el('vlmNote').textContent = d.error || '';
+      el('vlmRaw').textContent = d.error || '';
+      return;
+    }
+    el('vlmType').textContent = d.package_type || '—';
+    el('vlmType').className = 'v' + (d.trusted ? '' : ' warn');
+    el('vlmConf').textContent = (d.confidence !== undefined)
+      ? Number(d.confidence).toFixed(2) : '—';
+    const g = d.gripper || {};
+    el('vlmGrip').textContent = (g.open !== undefined)
+      ? g.open.toFixed(2) + ' / ' + g.close.toFixed(2) : '—';
+    el('vlmCost').textContent = (m.elapsed !== undefined) ? m.elapsed + ' s' : '—';
+    el('vlmNote').textContent = d.note || '—';
+    el('vlmRaw').textContent = d.raw || JSON.stringify(d, null, 2);
+  }
+
+  // ---------- 地图 ----------
+  function applyMap(m) {
+    mapInfo = m;
+    if (m.url) {
+      const im = new Image();
+      im.onload = () => {
+        mapImg = im;
+        canvas.width = im.width; canvas.height = im.height;
+        mapHint.style.display = 'none';
+        draw();
+      };
+      im.src = m.url + '?v=' + (m.version || Date.now());
+    } else {
+      mapHint.style.display = 'none';
+      canvas.width = m.w || 576; canvas.height = m.h || 352;
+      draw();
+    }
+  }
+
+  function worldToPixel(x, y) {
+    if (!mapInfo) return null;
+    const res = mapInfo.res || 0.05;
+    const ox = (mapInfo.origin && mapInfo.origin[0]) || 0;
+    const oy = (mapInfo.origin && mapInfo.origin[1]) || 0;
+    return [(x - ox) / res, canvas.height - (y - oy) / res];
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (mapImg) ctx.drawImage(mapImg, 0, 0);
+    else { ctx.fillStyle = '#161b22'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+    if (!carPose) return;
+    const pt = worldToPixel(carPose.x, carPose.y);
+    if (!pt) return;
+    const [px, py] = pt, R = 10;
+    ctx.save(); ctx.translate(px, py); ctx.rotate(-(carPose.yaw || 0));
+    ctx.beginPath();
+    ctx.moveTo(R, 0); ctx.lineTo(-R * 0.6, R * 0.65); ctx.lineTo(-R * 0.6, -R * 0.65);
+    ctx.closePath();
+    ctx.fillStyle = '#3fb950'; ctx.fill();
+    ctx.strokeStyle = '#0d1117'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.restore();
+  }
+
+  // ---------- 交互 ----------
+  el('stopBtn').onclick = () => {
+    if (!ws || ws.readyState !== 1) return;
+    ws.send(JSON.stringify({ type: stopActive ? 'resume' : 'stop' }));
+  };
+
+  el('snapBtn').onclick = () => {
+    if (!ws || ws.readyState !== 1) return;
+    ws.send(JSON.stringify({ type: 'snapshot_req', cam: 'usb', id: String(Date.now()) }));
+  };
+
+  el('vlmBtn').onclick = () => {
+    if (!ws || ws.readyState !== 1) return;
+    el('vlmType').textContent = '分析中…';
+    el('vlmType').className = 'v';
+    el('vlmNote').textContent = '（本地模型推理约 2~3 秒）';
+    ws.send(JSON.stringify({ type: 'vlm_ask', kind: 'material' }));
+  };
+
+  document.querySelectorAll('.camBox').forEach(box => {
+    const cam = box.dataset.cam;
+    box.querySelector('.camBar').onclick = () => {
+      if (!ws || ws.readyState !== 1) return;
+      streamOn[cam] = !streamOn[cam];
+      ws.send(JSON.stringify({ type: streamOn[cam] ? 'stream_on' : 'stream_off', cam }));
+      box.querySelector('.camBar').classList.toggle('on', streamOn[cam]);
+      box.querySelector('.st').textContent = streamOn[cam] ? '开' : '关';
+      if (!streamOn[cam]) {
+        const img = box.querySelector('img');
+        img.style.display = 'none';
+        box.querySelector('.camBody span').style.display = 'block';
+        box.querySelector('.camBody span').textContent = '点击标题开启';
+        if (cam === 'astra_depth') box.querySelector('.depthTag').style.display = 'none';
+      }
+    };
+  });
+
+  ctx.fillStyle = '#161b22';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  connect();
+})();
+</script>
+</body>
+</html>
